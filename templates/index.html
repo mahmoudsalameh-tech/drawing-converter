@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drawing Converter — PDF → DXF / PNG → PDF</title>
+<style>
+  :root {
+    --bg: #14171c; --panel: #1d2229; --border: #2e3640;
+    --accent: #d4a24c; --accent2: #e6c17a; --text: #e8e6e1; --muted: #8b94a1;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+    width: 100%; max-width: 560px; padding: 36px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.45);
+  }
+  h1 { font-size: 22px; font-weight: 600; letter-spacing: .5px; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); font-size: 13px; margin: 6px 0 22px; }
+
+  .tabs { display: flex; gap: 8px; margin-bottom: 22px; }
+  .tab {
+    flex: 1; padding: 10px; text-align: center; font-size: 14px; font-weight: 600;
+    border: 1px solid var(--border); border-radius: 8px; cursor: pointer;
+    color: var(--muted); transition: all .2s;
+  }
+  .tab.active { border-color: var(--accent); color: var(--accent2); background: rgba(212,162,76,.08); }
+  .soon {
+    display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 8px;
+    font-size: 9px; font-weight: 700; letter-spacing: .5px; vertical-align: 2px;
+    background: rgba(212,162,76,.18); color: var(--accent2); border: 1px solid rgba(212,162,76,.4);
+  }
+  .comingsoon { text-align: center; padding: 48px 24px; }
+  .comingsoon .icon { font-size: 44px; margin-bottom: 14px; }
+  .comingsoon h2 { font-size: 19px; font-weight: 600; color: var(--accent2); margin-bottom: 12px; }
+  .comingsoon p { color: var(--muted); font-size: 14px; line-height: 1.7; max-width: 400px; margin: 0 auto; }
+  .pane { display: none; }
+  .pane.active { display: block; }
+
+  .drop {
+    border: 2px dashed var(--border); border-radius: 10px; padding: 34px 20px;
+    text-align: center; cursor: pointer; transition: all .2s;
+  }
+  .drop.hover, .drop:hover { border-color: var(--accent); background: rgba(212,162,76,.06); }
+  .drop .icon { font-size: 32px; }
+  .drop p { margin-top: 10px; color: var(--muted); font-size: 14px; }
+  .drop .fname { color: var(--accent2); font-weight: 600; word-break: break-all; }
+
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 20px; }
+  .opt label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  .opt input[type=text], .opt select {
+    width: 100%; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px; padding: 9px 11px; font-size: 14px;
+  }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 16px; font-size: 14px; color: var(--muted); }
+  .check input { accent-color: var(--accent); width: 16px; height: 16px; }
+
+  button.go {
+    width: 100%; margin-top: 22px; padding: 13px; border: none; border-radius: 8px;
+    background: var(--accent); color: #1a1508; font-size: 15px; font-weight: 700;
+    cursor: pointer; transition: background .2s;
+  }
+  button.go:hover:not(:disabled) { background: var(--accent2); }
+  button.go:disabled { opacity: .5; cursor: not-allowed; }
+
+  .msg { margin-top: 16px; font-size: 13px; border-radius: 7px; padding: 11px 13px; display: none; }
+  .msg.err { display: block; background: rgba(220,80,80,.12); color: #f0a0a0; border: 1px solid rgba(220,80,80,.35); }
+  .msg.ok  { display: block; background: rgba(90,200,120,.1);  color: #9fdfb4; border: 1px solid rgba(90,200,120,.3); }
+  .note { margin-top: 18px; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Drawing <span>Converter</span></h1>
+  <div class="sub">PDF drawings → AutoCAD DXF, PNG/JPG → PDF, and image tracing → DXF.</div>
+
+  <div class="tabs">
+    <div class="tab active" data-pane="dxfPane">PDF → DXF</div>
+    <div class="tab" data-pane="pdfPane">PNG → PDF</div>
+    <div class="tab" data-pane="tracePane">PNG → DXF</div>
+    <div class="tab" data-pane="aiPane">✨ AI → DXF<span class="soon">SOON</span></div>
+  </div>
+
+  <!-- ============ PDF -> DXF ============ -->
+  <div class="pane active" id="dxfPane">
+    <div class="drop" id="dxfDrop">
+      <div class="icon">📐</div>
+      <p id="dxfDropText">Drop a PDF here or <b>click to browse</b></p>
+      <input type="file" id="dxfFile" accept=".pdf,application/pdf" hidden>
+    </div>
+
+    <div class="opts">
+      <div class="opt">
+        <label>Output units</label>
+        <select id="units">
+          <option value="mm" selected>Millimetres (points → mm)</option>
+          <option value="pt">PDF points (1:1)</option>
+        </select>
+      </div>
+      <div class="opt">
+        <label>Extra scale factor</label>
+        <input type="text" id="scale" value="1" placeholder="e.g. 2 for 1:2 plots">
+      </div>
+      <div class="opt" style="grid-column: 1 / -1;">
+        <label>Pages (blank = all, e.g. 1,3-5)</label>
+        <input type="text" id="pages" placeholder="all pages">
+      </div>
+    </div>
+
+    <label class="check"><input type="checkbox" id="text" checked> Include text as DXF TEXT entities</label>
+
+    <button class="go" id="dxfGo" disabled>Convert to DXF</button>
+    <div class="msg" id="dxfMsg"></div>
+
+    <div class="note">
+      Works with <b>vector PDFs</b> (exports from CAD, Illustrator, plotted drawings).
+      Scanned/photo PDFs contain no vector data and cannot be converted this way.
+      Output opens in AutoCAD via <b>OPEN</b> or <b>DXFIN</b> — units are millimetres by default.
+    </div>
+  </div>
+
+  <!-- ============ PNG -> PDF ============ -->
+  <div class="pane" id="pdfPane">
+    <div class="drop" id="imgDrop">
+      <div class="icon">🖼️</div>
+      <p id="imgDropText">Drop PNG / JPG images here or <b>click to browse</b><br>
+      <small>multiple files become one PDF, one page per image</small></p>
+      <input type="file" id="imgFile" accept=".png,.jpg,.jpeg,.bmp,.gif,.tif,.tiff,image/*" multiple hidden>
+    </div>
+
+    <button class="go" id="imgGo" disabled>Convert to PDF</button>
+    <div class="msg" id="imgMsg"></div>
+
+    <div class="note">
+      Each image becomes a PDF page at its native size. Accepts PNG, JPG, BMP, GIF and TIFF.
+      Note: the resulting PDF contains the <b>image</b> (raster) — it cannot then be converted
+      to DXF with the other tab, which needs vector drawings.
+    </div>
+  </div>
+
+  <!-- ============ PNG -> DXF (tracing) ============ -->
+  <div class="pane" id="tracePane">
+    <div class="drop" id="traceDrop">
+      <div class="icon">✒️</div>
+      <p id="traceDropText">Drop a PNG / JPG here or <b>click to browse</b><br>
+      <small>the image is traced: dark shapes become DXF polylines</small></p>
+      <input type="file" id="traceFile" accept=".png,.jpg,.jpeg,.bmp,.tif,.tiff,image/*" hidden>
+    </div>
+
+    <div class="opts">
+      <div class="opt">
+        <label>Image resolution (sets real-world size)</label>
+        <select id="traceDpi">
+          <option value="72">72 DPI (large output)</option>
+          <option value="96" selected>96 DPI (screen default)</option>
+          <option value="150">150 DPI</option>
+          <option value="300">300 DPI (scans)</option>
+        </select>
+      </div>
+      <div class="opt">
+        <label>Detail</label>
+        <select id="traceDetail">
+          <option value="0.5">Fine (more points)</option>
+          <option value="1.5" selected>Medium</option>
+          <option value="3">Coarse (smoother)</option>
+        </select>
+      </div>
+      <div class="opt" style="grid-column: 1 / -1;">
+        <label>Drawing colour</label>
+        <select id="traceInvert">
+          <option value="auto" selected>Auto detect</option>
+          <option value="dark">Dark drawing on light background</option>
+          <option value="light">Light drawing on dark background</option>
+        </select>
+      </div>
+    </div>
+
+    <button class="go" id="traceGo" disabled>Trace to DXF</button>
+    <div class="msg" id="traceMsg"></div>
+
+    <div class="note">
+      Best with <b>clean line drawings</b>, logos or silhouettes on a plain background.
+      Strokes are traced as their outlines (double lines), so expect to tidy the result
+      in AutoCAD. Photos and noisy scans trace poorly.
+    </div>
+  </div>
+
+  <!-- ============ AI -> DXF (coming soon) ============ -->
+  <div class="pane" id="aiPane">
+    <div class="comingsoon">
+      <div class="icon">✨</div>
+      <h2>AI Drafting — Coming Soon</h2>
+      <p>Upload a photo or sketch and let AI draft a clean CAD concept drawing —
+      front / side / top views with clean arcs and lines, dimension lines, and
+      production notes, all with estimated dimensions in&nbsp;mm.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---- tabs ----
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+    tab.classList.add('active');
+    document.getElementById(tab.dataset.pane).classList.add('active');
+  });
+});
+
+function setupDrop(dropId, inputId, textId, goId, onFiles) {
+  const drop = document.getElementById(dropId);
+  const input = document.getElementById(inputId);
+  drop.addEventListener('click', () => input.click());
+  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('hover'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('hover'));
+  drop.addEventListener('drop', e => {
+    e.preventDefault(); drop.classList.remove('hover');
+    if (e.dataTransfer.files.length) onFiles(e.dataTransfer.files);
+  });
+  input.addEventListener('change', () => { if (input.files.length) onFiles(input.files); });
+}
+
+function showMsg(el, t, isErr) { el.textContent = t; el.className = 'msg ' + (isErr ? 'err' : 'ok'); }
+
+async function postAndDownload(url, fd, fallbackName) {
+  const res = await fetch(url, { method: 'POST', body: fd });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || 'Conversion failed (HTTP ' + res.status + ')');
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get('Content-Disposition') || '';
+  const m = cd.match(/filename="?([^";]+)"?/);
+  const name = m ? m[1] : fallbackName;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+  return { name, stats: res.headers.get('X-Stats') || '' };
+}
+
+// ---- PDF -> DXF ----
+let pdfFile = null;
+const dxfGo = document.getElementById('dxfGo');
+const dxfMsg = document.getElementById('dxfMsg');
+setupDrop('dxfDrop', 'dxfFile', 'dxfDropText', 'dxfGo', files => {
+  const f = files[0];
+  if (!f.name.toLowerCase().endsWith('.pdf')) { showMsg(dxfMsg, 'Please choose a PDF file.', true); return; }
+  pdfFile = f;
+  document.getElementById('dxfDropText').innerHTML =
+    '<span class="fname">' + f.name + '</span><br>' + (f.size/1024/1024).toFixed(2) + ' MB';
+  dxfGo.disabled = false;
+  dxfMsg.className = 'msg';
+});
+
+dxfGo.addEventListener('click', async () => {
+  if (!pdfFile) return;
+  dxfGo.disabled = true; dxfGo.textContent = 'Converting…'; dxfMsg.className = 'msg';
+  const fd = new FormData();
+  fd.append('pdf', pdfFile);
+  fd.append('units', document.getElementById('units').value);
+  fd.append('scale_factor', document.getElementById('scale').value || '1');
+  fd.append('pages', document.getElementById('pages').value);
+  if (document.getElementById('text').checked) fd.append('include_text', 'on');
+  try {
+    const { name, stats } = await postAndDownload('/convert', fd, 'drawing.dxf');
+    const nice = stats.split(';').map(s => s.replace('=', ': ')).join('  ·  ');
+    showMsg(dxfMsg, 'Done — ' + name + ' downloaded.  ' + nice, false);
+  } catch (err) {
+    showMsg(dxfMsg, err.message, true);
+  } finally {
+    dxfGo.disabled = false; dxfGo.textContent = 'Convert to DXF';
+  }
+});
+
+// ---- PNG -> PDF ----
+let imgFiles = [];
+const imgGo = document.getElementById('imgGo');
+const imgMsg = document.getElementById('imgMsg');
+setupDrop('imgDrop', 'imgFile', 'imgDropText', 'imgGo', files => {
+  const ok = [...files].filter(f => /\.(png|jpe?g|bmp|gif|tiff?)$/i.test(f.name));
+  if (!ok.length) { showMsg(imgMsg, 'Please choose PNG / JPG image files.', true); return; }
+  imgFiles = ok;
+  const names = ok.length === 1 ? ok[0].name : ok.length + ' images (' + ok.map(f => f.name).slice(0, 3).join(', ') + (ok.length > 3 ? ', …' : '') + ')';
+  document.getElementById('imgDropText').innerHTML = '<span class="fname">' + names + '</span>';
+  imgGo.disabled = false;
+  imgMsg.className = 'msg';
+});
+
+imgGo.addEventListener('click', async () => {
+  if (!imgFiles.length) return;
+  imgGo.disabled = true; imgGo.textContent = 'Converting…'; imgMsg.className = 'msg';
+  const fd = new FormData();
+  imgFiles.forEach(f => fd.append('images', f));
+  try {
+    const { name } = await postAndDownload('/png-to-pdf', fd, 'images.pdf');
+    showMsg(imgMsg, 'Done — ' + name + ' downloaded (' + imgFiles.length + ' page' + (imgFiles.length > 1 ? 's' : '') + ').', false);
+  } catch (err) {
+    showMsg(imgMsg, err.message, true);
+  } finally {
+    imgGo.disabled = false; imgGo.textContent = 'Convert to PDF';
+  }
+});
+// ---- PNG -> DXF (tracing) ----
+let traceFile = null;
+const traceGo = document.getElementById('traceGo');
+const traceMsg = document.getElementById('traceMsg');
+setupDrop('traceDrop', 'traceFile', 'traceDropText', 'traceGo', files => {
+  const f = files[0];
+  if (!/\.(png|jpe?g|bmp|tiff?)$/i.test(f.name)) { showMsg(traceMsg, 'Please choose a PNG / JPG image.', true); return; }
+  traceFile = f;
+  document.getElementById('traceDropText').innerHTML =
+    '<span class="fname">' + f.name + '</span><br>' + (f.size/1024/1024).toFixed(2) + ' MB';
+  traceGo.disabled = false;
+  traceMsg.className = 'msg';
+});
+
+traceGo.addEventListener('click', async () => {
+  if (!traceFile) return;
+  traceGo.disabled = true; traceGo.textContent = 'Tracing…'; traceMsg.className = 'msg';
+  const fd = new FormData();
+  fd.append('image', traceFile);
+  fd.append('dpi', document.getElementById('traceDpi').value);
+  fd.append('simplify', document.getElementById('traceDetail').value);
+  fd.append('invert', document.getElementById('traceInvert').value);
+  try {
+    const { name, stats } = await postAndDownload('/png-to-dxf', fd, 'trace.dxf');
+    const nice = stats.split(';').map(s => s.replace('=', ': ')).join('  ·  ');
+    showMsg(traceMsg, 'Done — ' + name + ' downloaded.  ' + nice, false);
+  } catch (err) {
+    showMsg(traceMsg, err.message, true);
+  } finally {
+    traceGo.disabled = false; traceGo.textContent = 'Trace to DXF';
+  }
+});
+</script>
+</body>
+</html>

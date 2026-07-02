@@ -1,0 +1,6 @@
+flask
+pymupdf
+ezdxf
+opencv-python-headless
+numpy
+anthropic
