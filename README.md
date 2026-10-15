@@ -20,8 +20,8 @@ On Windows, double-click `run.bat`.
 
 ## Deploy
 
-Configured for Vercel: `api/index.py` exposes the Flask app, `vercel.json`
-rewrites all routes to it. Note the serverless request body limit (~4.5 MB)
+Deploys to Vercel with zero config: Vercel detects the Flask `app` in
+`app.py` and serves every route from it. Note the serverless request body limit (~4.5 MB)
 caps upload size on the hosted version.
 
 To enable the AI tab: set `AI_ENABLED = True` in `app.py` and provide
